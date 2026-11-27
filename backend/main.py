@@ -30,14 +30,22 @@ app.add_middleware(
 
 vector_store = None
 document_name = None
-
-embeddings = HuggingFaceEmbeddings(
-    model_name="sentence-transformers/all-MiniLM-L6-v2"
-)
+embeddings = None
 
 
 class QuestionRequest(BaseModel):
     question: str
+
+
+def get_embeddings():
+    global embeddings
+
+    if embeddings is None:
+        embeddings = HuggingFaceEmbeddings(
+            model_name="sentence-transformers/all-MiniLM-L6-v2"
+        )
+
+    return embeddings
 
 
 @app.get("/")
@@ -50,17 +58,26 @@ async def upload_pdf(file: UploadFile = File(...)):
     global vector_store, document_name
 
     if not file.filename or not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Please upload a PDF file.")
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a PDF file."
+        )
 
     content = await file.read()
 
     if not content:
-        raise HTTPException(status_code=400, detail="Uploaded PDF is empty.")
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded PDF is empty."
+        )
 
     temp_path = None
 
     try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as temp:
+        with tempfile.NamedTemporaryFile(
+            delete=False,
+            suffix=".pdf"
+        ) as temp:
             temp.write(content)
             temp_path = temp.name
 
@@ -68,7 +85,10 @@ async def upload_pdf(file: UploadFile = File(...)):
         documents = loader.load()
 
         if not documents:
-            raise HTTPException(status_code=400, detail="No readable text found in PDF.")
+            raise HTTPException(
+                status_code=400,
+                detail="No readable text found in PDF."
+            )
 
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=900,
@@ -77,7 +97,13 @@ async def upload_pdf(file: UploadFile = File(...)):
 
         chunks = splitter.split_documents(documents)
 
-        vector_store = FAISS.from_documents(chunks, embeddings)
+        embedding_model = get_embeddings()
+
+        vector_store = FAISS.from_documents(
+            chunks,
+            embedding_model
+        )
+
         document_name = file.filename
 
         return {
@@ -88,8 +114,13 @@ async def upload_pdf(file: UploadFile = File(...)):
 
     except HTTPException:
         raise
+
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
+
     finally:
         if temp_path and os.path.exists(temp_path):
             os.remove(temp_path)
@@ -97,6 +128,7 @@ async def upload_pdf(file: UploadFile = File(...)):
 
 @app.post("/ask")
 async def ask_question(request: QuestionRequest):
+
     if vector_store is None:
         raise HTTPException(
             status_code=400,
@@ -104,10 +136,16 @@ async def ask_question(request: QuestionRequest):
         )
 
     if not request.question.strip():
-        raise HTTPException(status_code=400, detail="Question cannot be empty.")
+        raise HTTPException(
+            status_code=400,
+            detail="Question cannot be empty."
+        )
 
     try:
-        docs = vector_store.similarity_search(request.question, k=4)
+        docs = vector_store.similarity_search(
+            request.question,
+            k=4
+        )
 
         context_parts = []
         sources = set()
@@ -115,6 +153,7 @@ async def ask_question(request: QuestionRequest):
         for doc in docs:
             page = doc.metadata.get("page", 0) + 1
             sources.add(page)
+
             context_parts.append(
                 f"[Page {page}]\n{doc.page_content}"
             )
@@ -125,6 +164,7 @@ async def ask_question(request: QuestionRequest):
 You are DocuMind AI, a helpful document assistant.
 
 Answer the user's question using ONLY the context below.
+
 If the answer is not available in the context, clearly say:
 "The uploaded document does not contain this information."
 
@@ -159,4 +199,7 @@ Answer:
         }
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )

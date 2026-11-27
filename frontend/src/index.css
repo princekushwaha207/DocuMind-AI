@@ -1,0 +1,18 @@
+
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  min-height: 100%;
+  width: 100%;
+}
+
+body {
+  margin: 0;
+}
+
+button:focus-visible, input:focus-visible {
+  outline: 2px solid #635bdb;
+  outline-offset: 2px;
+}
